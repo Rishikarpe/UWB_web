@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWB Tag Position Visualization</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            padding: 30px;
+            max-width: 900px;
+            width: 100%;
+        }
+        
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+        
+        .room-info {
+            text-align: center;
+            color: #666;
+            margin-bottom: 20px;
+            font-size: 14px;
+        }
+        
+        .visualization-area {
+            position: relative;
+            background: #f8f9fa;
+            border: 3px solid #667eea;
+            border-radius: 10px;
+            margin: 20px auto;
+            box-shadow: inset 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        #canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+        
+        .coordinates {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 20px;
+            gap: 20px;
+        }
+        
+        .coord-box {
+            flex: 1;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .coord-label {
+            font-size: 14px;
+            opacity: 0.9;
+            margin-bottom: 5px;
+        }
+        
+        .coord-value {
+            font-size: 32px;
+            font-weight: bold;
+        }
+        
+        .coord-unit {
+            font-size: 16px;
+            opacity: 0.8;
+        }
+        
+        .status {
+            text-align: center;
+            margin-top: 20px;
+            padding: 15px;
+            background: #e8f5e9;
+            border-radius: 8px;
+            border-left: 4px solid #4caf50;
+        }
+        
+        .status.disconnected {
+            background: #ffebee;
+            border-left-color: #f44336;
+        }
+        
+        .connection-controls {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 20px;
+        }
+        
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: bold;
+        }
+        
+        #connectBtn {
+            background: #4caf50;
+            color: white;
+        }
+        
+        #connectBtn:hover {
+            background: #45a049;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(76, 175, 80, 0.4);
+        }
+        
+        #disconnectBtn {
+            background: #f44336;
+            color: white;
+        }
+        
+        #disconnectBtn:hover {
+            background: #da190b;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(244, 67, 54, 0.4);
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .anchor-legend {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-top: 20px;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px;
+            background: #f5f5f5;
+            border-radius: 6px;
+        }
+        
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 2px solid #333;
+        }
+        
+        .settings {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 8px;
+        }
+        
+        .setting-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        input[type="number"] {
+            width: 80px;
+            padding: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 UWB Tag Position Tracker</h1>
+        <div class="room-info">Room Dimensions: 5.0m × 7.0m</div>
+        
+        <div class="visualization-area">
+            <canvas id="canvas"></canvas>
+        </div>
+        
+        <div class="coordinates">
+            <div class="coord-box">
+                <div class="coord-label">X Position</div>
+                <div class="coord-value" id="xValue">0.00</div>
+                <div class="coord-unit">meters</div>
+            </div>
+            <div class="coord-box">
+                <div class="coord-label">Y Position</div>
+                <div class="coord-value" id="yValue">0.00</div>
+                <div class="coord-unit">meters</div>
+            </div>
+        </div>
+        
+        <div class="anchor-legend">
+            <div class="legend-item">
+                <div class="legend-color" style="background: #ff6b6b;"></div>
+                <span><strong>Anchor A</strong> (0.0, 0.0)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #4ecdc4;"></div>
+                <span><strong>Anchor B</strong> (5.0, 0.0)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #45b7d1;"></div>
+                <span><strong>Anchor C</strong> (5.0, 7.0)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #f9ca24;"></div>
+                <span><strong>Anchor D</strong> (0.0, 4.0)</span>
+            </div>
+        </div>
+        
+        <div class="status disconnected" id="status">
+            <strong>Status:</strong> Not Connected
+        </div>
+        
+        <div class="connection-controls">
+            <button id="connectBtn">Connect to Serial</button>
+            <button id="disconnectBtn" disabled>Disconnect</button>
+        </div>
+        
+        <div class="settings">
+            <h3 style="margin-bottom: 10px;">Settings</h3>
+            <div class="setting-row">
+                <label>Baud Rate:</label>
+                <input type="number" id="baudRate" value="115200">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const xValueEl = document.getElementById('xValue');
+        const yValueEl = document.getElementById('yValue');
+        const statusEl = document.getElementById('status');
+        const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+        const baudRateInput = document.getElementById('baudRate');
+        
+        // Room dimensions (meters)
+        const ROOM_WIDTH = 5.0;
+        const ROOM_HEIGHT = 7.0;
+        
+        // Anchor positions
+        const anchors = [
+            { name: 'A', x: 0.0, y: 0.0, color: '#ff6b6b' },
+            { name: 'B', x: 5.0, y: 0.0, color: '#4ecdc4' },
+            { name: 'C', x: 5.0, y: 7.0, color: '#45b7d1' },
+            { name: 'D', x: 0.0, y: 4.0, color: '#f9ca24' }
+        ];
+        
+        // Tag position
+        let tagX = 2.5;
+        let tagY = 3.5;
+        let tagHistory = [];
+        const MAX_HISTORY = 20;
+        
+        // Serial port
+        let port;
+        let reader;
+        let keepReading = false;
+        
+        // Canvas setup
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const containerWidth = container.clientWidth - 40;
+            const scale = containerWidth / ROOM_WIDTH;
+            
+            canvas.width = containerWidth;
+            canvas.height = ROOM_HEIGHT * scale;
+            
+            drawRoom();
+        }
+        
+        // Convert real coordinates to canvas coordinates
+        function toCanvasX(x) {
+            return (x / ROOM_WIDTH) * canvas.width;
+        }
+        
+        function toCanvasY(y) {
+            // Flip Y axis (canvas Y increases downward, room Y increases upward)
+            return canvas.height - (y / ROOM_HEIGHT) * canvas.height;
+        }
+        
+        // Draw the room and all elements
+        function drawRoom() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw grid
+            ctx.strokeStyle = '#e0e0e0';
+            ctx.lineWidth = 1;
+            
+            for (let i = 0; i <= ROOM_WIDTH; i++) {
+                const x = toCanvasX(i);
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+            
+            for (let i = 0; i <= ROOM_HEIGHT; i++) {
+                const y = toCanvasY(i);
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+                ctx.stroke();
+            }
+            
+            // Draw tag history (trail)
+            if (tagHistory.length > 1) {
+                ctx.strokeStyle = 'rgba(102, 126, 234, 0.3)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(toCanvasX(tagHistory[0].x), toCanvasY(tagHistory[0].y));
+                for (let i = 1; i < tagHistory.length; i++) {
+                    ctx.lineTo(toCanvasX(tagHistory[i].x), toCanvasY(tagHistory[i].y));
+                }
+                ctx.stroke();
+            }
+            
+            // Draw anchors
+            anchors.forEach(anchor => {
+                const x = toCanvasX(anchor.x);
+                const y = toCanvasY(anchor.y);
+                
+                // Anchor circle
+                ctx.fillStyle = anchor.color;
+                ctx.beginPath();
+                ctx.arc(x, y, 12, 0, 2 * Math.PI);
+                ctx.fill();
+                
+                // Border
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                // Label
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 14px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(anchor.name, x, y);
+            });
+            
+            // Draw tag
+            const tagCanvasX = toCanvasX(tagX);
+            const tagCanvasY = toCanvasY(tagY);
+            
+            // Tag outer glow
+            const gradient = ctx.createRadialGradient(tagCanvasX, tagCanvasY, 0, tagCanvasX, tagCanvasY, 25);
+            gradient.addColorStop(0, 'rgba(102, 126, 234, 0.5)');
+            gradient.addColorStop(1, 'rgba(102, 126, 234, 0)');
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(tagCanvasX, tagCanvasY, 25, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            // Tag circle
+            ctx.fillStyle = '#667eea';
+            ctx.beginPath();
+            ctx.arc(tagCanvasX, tagCanvasY, 15, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            // Tag border
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            
+            // Tag label
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 16px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('T', tagCanvasX, tagCanvasY);
+        }
+        
+        // Update tag position
+        function updateTagPosition(x, y) {
+            tagX = x;
+            tagY = y;
+            
+            // Update coordinate display
+            xValueEl.textContent = x.toFixed(2);
+            yValueEl.textContent = y.toFixed(2);
+            
+            // Add to history
+            tagHistory.push({ x, y });
+            if (tagHistory.length > MAX_HISTORY) {
+                tagHistory.shift();
+            }
+            
+            // Redraw
+            drawRoom();
+        }
+        
+        // Parse serial data
+        function parseSerialData(line) {
+            // Look for "X = " and "Y = " patterns
+            const xMatch = line.match(/X\s*=\s*([-\d.]+)/);
+            const yMatch = line.match(/Y\s*=\s*([-\d.]+)/);
+            
+            if (xMatch && yMatch) {
+                const x = parseFloat(xMatch[1]);
+                const y = parseFloat(yMatch[1]);
+                
+                if (!isNaN(x) && !isNaN(y)) {
+                    updateTagPosition(x, y);
+                }
+            }
+        }
+        
+        // Read from serial port
+        async function readSerial() {
+            let buffer = '';
+            
+            while (keepReading && port.readable) {
+                reader = port.readable.getReader();
+                
+                try {
+                    while (true) {
+                        const { value, done } = await reader.read();
+                        if (done) break;
+                        
+                        // Convert to text
+                        const text = new TextDecoder().decode(value);
+                        buffer += text;
+                        
+                        // Process complete lines
+                        let lines = buffer.split('\n');
+                        buffer = lines.pop(); // Keep incomplete line in buffer
+                        
+                        lines.forEach(line => {
+                            line = line.trim();
+                            if (line) {
+                                console.log(line);
+                                parseSerialData(line);
+                            }
+                        });
+                    }
+                } catch (error) {
+                    console.error('Read error:', error);
+                } finally {
+                    reader.releaseLock();
+                }
+            }
+        }
+        
+        // Connect to serial port
+        async function connect() {
+            try {
+                // Request port
+                port = await navigator.serial.requestPort();
+                
+                // Open port
+                await port.open({ baudRate: parseInt(baudRateInput.value) });
+                
+                keepReading = true;
+                readSerial();
+                
+                // Update UI
+                statusEl.className = 'status';
+                statusEl.innerHTML = '<strong>Status:</strong> Connected';
+                connectBtn.disabled = true;
+                disconnectBtn.disabled = false;
+                
+            } catch (error) {
+                console.error('Connection error:', error);
+                alert('Failed to connect: ' + error.message);
+            }
+        }
+        
+        // Disconnect from serial port
+        async function disconnect() {
+            keepReading = false;
+            
+            if (reader) {
+                await reader.cancel();
+            }
+            
+            if (port) {
+                await port.close();
+                port = null;
+            }
+            
+            // Update UI
+            statusEl.className = 'status disconnected';
+            statusEl.innerHTML = '<strong>Status:</strong> Not Connected';
+            connectBtn.disabled = false;
+            disconnectBtn.disabled = true;
+        }
+        
+        // Event listeners
+        connectBtn.addEventListener('click', connect);
+        disconnectBtn.addEventListener('click', disconnect);
+        window.addEventListener('resize', resizeCanvas);
+        
+        // Check Web Serial API support
+        if (!('serial' in navigator)) {
+            alert('Web Serial API not supported. Please use Chrome, Edge, or Opera browser.');
+            connectBtn.disabled = true;
+        }
+        
+        // Initial setup
+        resizeCanvas();
+    </script>
+</body>
+</html>

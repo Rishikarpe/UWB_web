@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UWB Tag Position Tracker</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            padding: 30px;
+            max-width: 900px;
+            width: 100%;
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 2em;
+        }
+
+        .status {
+            text-align: center;
+            padding: 10px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+
+        .info-panel {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .info-card {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 10px;
+            border-left: 4px solid #667eea;
+        }
+
+        .info-card h3 {
+            color: #666;
+            font-size: 0.9em;
+            margin-bottom: 5px;
+        }
+
+        .info-card .value {
+            font-size: 1.8em;
+            font-weight: bold;
+            color: #333;
+        }
+
+        .canvas-container {
+            position: relative;
+            background: #f0f0f0;
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            border: 2px solid #ddd;
+            border-radius: 10px;
+            background: white;
+        }
+
+        .legend {
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            flex-wrap: wrap;
+            margin-top: 15px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9em;
+        }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            background: #667eea;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        button:hover {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 UWB Tag Position Tracker</h1>
+        
+        <div id="status" class="status disconnected">
+            Connecting to serial port...
+        </div>
+
+        <div class="info-panel">
+            <div class="info-card">
+                <h3>X Position</h3>
+                <div class="value" id="x-pos">0.00 m</div>
+            </div>
+            <div class="info-card">
+                <h3>Y Position</h3>
+                <div class="value" id="y-pos">0.00 m</div>
+            </div>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="roomCanvas" width="800" height="1120"></canvas>
+        </div>
+
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-color" style="background: #ff4444;"></div>
+                <span>Anchors</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: #4444ff;"></div>
+                <span>Tag Position</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background: rgba(68, 68, 255, 0.3);"></div>
+                <span>Movement Trail</span>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button onclick="clearTrail()">Clear Trail</button>
+            <button onclick="toggleUpdates()">Pause/Resume</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('roomCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Room dimensions (in meters)
+        const ROOM_WIDTH = 5.0;
+        const ROOM_HEIGHT = 7.0;
+        
+        // Canvas dimensions
+        const CANVAS_WIDTH = canvas.width;
+        const CANVAS_HEIGHT = canvas.height;
+        const PADDING = 60;
+        
+        // Scale factors
+        const scaleX = (CANVAS_WIDTH - 2 * PADDING) / ROOM_WIDTH;
+        const scaleY = (CANVAS_HEIGHT - 2 * PADDING) / ROOM_HEIGHT;
+        
+        // Anchor positions
+        const anchors = [
+            { name: 'A', x: 0.0, y: 0.0 },
+            { name: 'B', x: 5.0, y: 0.0 },
+            { name: 'C', x: 5.0, y: 7.0 },
+            { name: 'D', x: 0.0, y: 4.0 }
+        ];
+        
+        let currentPosition = { x: 0, y: 0 };
+        let positionHistory = [];
+        let isUpdating = true;
+        
+        // Convert room coordinates to canvas coordinates
+        function toCanvasX(x) {
+            return PADDING + x * scaleX;
+        }
+        
+        function toCanvasY(y) {
+            return CANVAS_HEIGHT - PADDING - y * scaleY;
+        }
+        
+        // Draw the room and all elements
+        function draw() {
+            // Clear canvas
+            ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+            
+            // Draw room background
+            ctx.fillStyle = '#f5f5f5';
+            ctx.fillRect(
+                toCanvasX(0), 
+                toCanvasY(ROOM_HEIGHT), 
+                ROOM_WIDTH * scaleX, 
+                ROOM_HEIGHT * scaleY
+            );
+            
+            // Draw room border
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(
+                toCanvasX(0), 
+                toCanvasY(ROOM_HEIGHT), 
+                ROOM_WIDTH * scaleX, 
+                ROOM_HEIGHT * scaleY
+            );
+            
+            // Draw grid
+            ctx.strokeStyle = '#ddd';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= ROOM_WIDTH; i++) {
+                ctx.beginPath();
+                ctx.moveTo(toCanvasX(i), toCanvasY(0));
+                ctx.lineTo(toCanvasX(i), toCanvasY(ROOM_HEIGHT));
+                ctx.stroke();
+            }
+            for (let i = 0; i <= ROOM_HEIGHT; i++) {
+                ctx.beginPath();
+                ctx.moveTo(toCanvasX(0), toCanvasY(i));
+                ctx.lineTo(toCanvasX(ROOM_WIDTH), toCanvasY(i));
+                ctx.stroke();
+            }
+            
+            // Draw axis labels
+            ctx.fillStyle = '#666';
+            ctx.font = '14px Arial';
+            ctx.textAlign = 'center';
+            
+            // X-axis labels
+            for (let i = 0; i <= ROOM_WIDTH; i++) {
+                ctx.fillText(i + 'm', toCanvasX(i), CANVAS_HEIGHT - 30);
+            }
+            
+            // Y-axis labels
+            ctx.textAlign = 'right';
+            for (let i = 0; i <= ROOM_HEIGHT; i++) {
+                ctx.fillText(i + 'm', 45, toCanvasY(i) + 5);
+            }
+            
+            // Draw anchors
+            anchors.forEach(anchor => {
+                const x = toCanvasX(anchor.x);
+                const y = toCanvasY(anchor.y);
+                
+                // Draw anchor point
+                ctx.fillStyle = '#ff4444';
+                ctx.beginPath();
+                ctx.arc(x, y, 8, 0, 2 * Math.PI);
+                ctx.fill();
+                
+                // Draw anchor label
+                ctx.fillStyle = '#333';
+                ctx.font = 'bold 14px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(
+                    `Anchor ${anchor.name}`, 
+                    x, 
+                    y - 15
+                );
+            });
+            
+            // Draw movement trail
+            if (positionHistory.length > 1) {
+                ctx.strokeStyle = 'rgba(68, 68, 255, 0.3)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(
+                    toCanvasX(positionHistory[0].x),
+                    toCanvasY(positionHistory[0].y)
+                );
+                for (let i = 1; i < positionHistory.length; i++) {
+                    ctx.lineTo(
+                        toCanvasX(positionHistory[i].x),
+                        toCanvasY(positionHistory[i].y)
+                    );
+                }
+                ctx.stroke();
+            }
+            
+            // Draw current tag position
+            if (currentPosition.x !== 0 || currentPosition.y !== 0) {
+                const x = toCanvasX(currentPosition.x);
+                const y = toCanvasY(currentPosition.y);
+                
+                // Draw glow effect
+                const gradient = ctx.createRadialGradient(x, y, 0, x, y, 20);
+                gradient.addColorStop(0, 'rgba(68, 68, 255, 0.5)');
+                gradient.addColorStop(1, 'rgba(68, 68, 255, 0)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(x, y, 20, 0, 2 * Math.PI);
+                ctx.fill();
+                
+                // Draw tag position
+                ctx.fillStyle = '#4444ff';
+                ctx.beginPath();
+                ctx.arc(x, y, 10, 0, 2 * Math.PI);
+                ctx.fill();
+                
+                // Draw tag label
+                ctx.fillStyle = '#333';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('TAG', x, y + 30);
+            }
+        }
+        
+        // Fetch position data from server
+        async function updatePosition() {
+            if (!isUpdating) return;
+            
+            try {
+                const response = await fetch('/api/position');
+                const data = await response.json();
+                
+                if (data.current) {
+                    currentPosition = data.current;
+                    
+                    // Update display
+                    document.getElementById('x-pos').textContent = currentPosition.x.toFixed(2) + ' m';
+                    document.getElementById('y-pos').textContent = currentPosition.y.toFixed(2) + ' m';
+                }
+                
+                if (data.history) {
+                    positionHistory = data.history;
+                }
+                
+                draw();
+            } catch (error) {
+                console.error('Error fetching position:', error);
+            }
+        }
+        
+        // Check connection status
+        async function checkStatus() {
+            try {
+                const response = await fetch('/api/status');
+                const data = await response.json();
+                
+                const statusDiv = document.getElementById('status');
+                if (data.connected) {
+                    statusDiv.className = 'status connected';
+                    statusDiv.textContent = `✓ Connected to ${data.port} @ ${data.baud} baud`;
+                } else {
+                    statusDiv.className = 'status disconnected';
+                    statusDiv.textContent = `✗ Disconnected from ${data.port}`;
+                }
+            } catch (error) {
+                console.error('Error checking status:', error);
+            }
+        }
+        
+        // Clear trail
+        function clearTrail() {
+            positionHistory = [];
+            draw();
+        }
+        
+        // Toggle updates
+        function toggleUpdates() {
+            isUpdating = !isUpdating;
+        }
+        
+        // Initialize
+        draw();
+        checkStatus();
+        
+        // Update position every 100ms
+        setInterval(updatePosition, 100);
+        
+        // Check status every 2 seconds
+        setInterval(checkStatus, 2000);
+    </script>
+</body>
+</html>
